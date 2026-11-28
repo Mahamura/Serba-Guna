@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MahaMurah — Cek Koneksi Supabase</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      body {
+        font-family: "Plus Jakarta Sans", sans-serif;
+        background: #fff8f3;
+        color: #1f2924;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 100vh;
+        margin: 0;
+        padding: 1.5rem;
+      }
+      .card {
+        width: 100%;
+        max-width: 580px;
+        background: #ffffff;
+        border: 1px solid #eadfd5;
+        border-radius: 1.25rem;
+        padding: 1.75rem;
+        box-shadow: 0 12px 30px rgba(31, 41, 36, 0.08);
+      }
+      h1 {
+        font-size: 1.3rem;
+        font-weight: 800;
+        color: #c2410c;
+        margin: 0 0 0.35rem;
+      }
+      p.sub {
+        font-size: 0.85rem;
+        color: #64746d;
+        margin: 0 0 1.25rem;
+      }
+      .box {
+        background: #faf5f0;
+        border: 1px solid #efe4d8;
+        border-radius: 0.85rem;
+        padding: 1rem 1.15rem;
+        font-size: 0.85rem;
+        line-height: 1.7;
+        margin-bottom: 1rem;
+        word-break: break-word;
+      }
+      .row {
+        margin-bottom: 0.35rem;
+      }
+      .ok {
+        color: #15803d;
+        font-weight: 700;
+      }
+      .warn {
+        color: #b45309;
+        font-weight: 700;
+      }
+      .err {
+        color: #b91c1c;
+        font-weight: 700;
+      }
+      code {
+        background: #f1e8df;
+        padding: 0.1rem 0.35rem;
+        border-radius: 0.35rem;
+        font-size: 0.82rem;
+      }
+      button {
+        padding: 0.7rem 1.2rem;
+        border: none;
+        border-radius: 0.7rem;
+        background: #ea580c;
+        color: #fff;
+        font-family: inherit;
+        font-size: 0.85rem;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #c2410c;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Uji Koneksi Supabase — MahaMurah</h1>
+      <p class="sub">
+        Memeriksa <code>./js/config.js</code>, Auth session, dan tabel database
+        <code>store_settings</code>, <code>menu_categories</code>,
+        <code>menus</code>, serta <code>orders</code>.
+      </p>
+
+      <div id="hasil-cek" class="box">Menjalankan pengecekan...</div>
+      <button type="button" id="btn-cek-ulang">Cek Ulang Koneksi</button>
+    </div>
+
+    <script type="module">
+      import * as cfg from "./js/config.js";
+
+      const hasilEl = document.getElementById("hasil-cek");
+      const btnCekUlang = document.getElementById("btn-cek-ulang");
+
+      const supabase = cfg.supabase;
+      const SUPABASE_URL = cfg.SUPABASE_URL || "";
+      const SUPABASE_KEY =
+        cfg.SUPABASE_PUBLISHABLE_KEY || cfg.SUPABASE_KEY || "";
+
+      async function cekTabel(namaTabel) {
+        const { data, error } = await supabase
+          .from(namaTabel)
+          .select("*")
+          .limit(1);
+
+        if (!error) {
+          return `<div class="row"><span class="ok">✔ Tabel <code>${namaTabel}</code></span> dapat diakses (contoh baris: ${data.length}).</div>`;
+        }
+
+        if (
+          error.code === "42P01" ||
+          error.message.toLowerCase().includes("does not exist")
+        ) {
+          return `<div class="row"><span class="err">✘ Tabel <code>${namaTabel}</code></span> belum ada di database.</div>`;
+        }
+
+        return `<div class="row"><span class="warn">! Tabel <code>${namaTabel}</code>:</span> ${error.message} (${error.code || "no-code"})</div>`;
+      }
+
+      async function jalankanCek() {
+        hasilEl.innerHTML = "Memeriksa koneksi ke Supabase...";
+
+        const urlValid =
+          typeof SUPABASE_URL === "string" &&
+          SUPABASE_URL.startsWith("https://") &&
+          SUPABASE_URL.includes(".supabase.co");
+
+        const keyValid =
+          typeof SUPABASE_KEY === "string" && SUPABASE_KEY.trim().length > 15;
+
+        if (!supabase || !urlValid || !keyValid) {
+          hasilEl.innerHTML = `
+            <div class="row"><span class="err">✘ Konfigurasi <code>./js/config.js</code> belum valid</span></div>
+            <div class="row">URL: <code>${SUPABASE_URL || "(kosong)"}</code></div>
+            <div class="row">Key terdeteksi: <code>${keyValid ? "Ya" : "Tidak"}</code></div>
+          `;
+          return;
+        }
+
+        const { data: sessionData, error: sessionError } =
+          await supabase.auth.getSession();
+
+        const authHtml = sessionError
+          ? `<div class="row"><span class="err">✘ Auth Service:</span> ${sessionError.message}</div>`
+          : `<div class="row"><span class="ok">✔ Auth Service Aktif</span> (Session: ${
+              sessionData?.session
+                ? `Login sebagai ${sessionData.session.user.email}`
+                : "Belum login / publik"
+            })</div>`;
+
+        const tabelList = [
+          "store_settings",
+          "menu_categories",
+          "menus",
+          "orders",
+        ];
+
+        const hasilTabel = await Promise.all(tabelList.map((t) => cekTabel(t)));
+
+        hasilEl.innerHTML = `
+          <div class="row"><span class="ok">✔ Format URL &amp; Key valid</span></div>
+          <div class="row">Project URL: <code>${SUPABASE_URL}</code></div>
+          ${authHtml}
+          <hr style="border:none;border-top:1px solid #eadfd5;margin:0.65rem 0;" />
+          ${hasilTabel.join("")}
+        `;
+      }
+
+      btnCekUlang?.addEventListener("click", jalankanCek);
+      jalankanCek();
+    </script>
+  </body>
+</html>
